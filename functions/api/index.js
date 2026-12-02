@@ -61,7 +61,8 @@ function daysLeft(expiresAt) {
 }
 
 function createStorage(env) {
-  const baseUrl = String(env?.FRISS_KV_WORKER_URL || "").replace(/\\/+$/, "");
+  const rawBaseUrl = String(env?.FRISS_KV_WORKER_URL || "");
+  const baseUrl = rawBaseUrl.endsWith("/") ? rawBaseUrl.slice(0, -1) : rawBaseUrl;
   const secret = String(env?.FRISS_KV_WORKER_SECRET || "");
   if (!baseUrl || !secret) return null;
 
