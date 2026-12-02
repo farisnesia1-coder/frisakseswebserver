@@ -60,6 +60,36 @@ function daysLeft(expiresAt) {
   return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000));
 }
 
+function createStorage(env) {
+  const baseUrl = String(env?.FRISS_KV_WORKER_URL || "").replace(/\\/+$/, "");
+  const secret = String(env?.FRISS_KV_WORKER_SECRET || "");
+  if (!baseUrl || !secret) return null;
+
+  return {
+    async request(path, payload) {
+      const response = await fetch(baseUrl + path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-friss-storage-secret": secret,
+        },
+        body: JSON.stringify(payload),
+      });
+      let data;
+      try { data = await response.json(); } catch { throw new Error("Cloudflare Worker mengirim respons yang tidak valid."); }
+      if (!response.ok || !data.ok) throw new Error(data.message || "Gagal mengakses penyimpanan Cloudflare KV.");
+      return data;
+    },
+    async get(key) {
+      const data = await this.request("/_internal/kv/get", { key });
+      return data.value ?? null;
+    },
+    async put(key, value) {
+      await this.request("/_internal/kv/put", { key, value });
+    },
+  };
+}
+
 async function getLicenses(kv) {
   const raw = await kv.get("friss:licenses");
   if (!raw) return [];
@@ -101,9 +131,9 @@ export async function onRequest({ request, env }) {
     return json({ ok: true, token: await makeToken(sessionSecret) });
   }
 
-  const kv = env?.FRISS_KV;
-  if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") {
-    return json({ ok: false, message: "KV EdgeOne belum terhubung. Buat namespace KV dan bind dengan variable name FRISS_KV." }, 503);
+  const kv = createStorage(env);
+  if (!kv) {
+    return json({ ok: false, message: "Cloudflare storage belum dikonfigurasi. Tambahkan FRISS_KV_WORKER_URL dan FRISS_KV_WORKER_SECRET di Environment Variables EdgeOne." }, 503);
   }
 
   if (!(await isAdmin(request, sessionSecret)) && action !== "validate") {
