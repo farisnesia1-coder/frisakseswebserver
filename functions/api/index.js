@@ -101,31 +101,10 @@ export async function onRequest({ request, env }) {
     return json({ ok: true, token: await makeToken(sessionSecret) });
   }
 
-  const storageUrl = env?.FRISS_KV_WORKER_URL;
-  const storageSecret = env?.FRISS_KV_WORKER_SECRET;
-  if (!storageUrl || !storageSecret) {
-    return json({ ok: false, message: "Konfigurasi penyimpanan belum lengkap. Tambahkan FRISS_KV_WORKER_URL dan FRISS_KV_WORKER_SECRET." }, 503);
+  const kv = env?.FRISS_KV;
+  if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") {
+    return json({ ok: false, message: "KV EdgeOne belum terhubung. Buat namespace KV dan bind dengan variable name FRISS_KV." }, 503);
   }
-  const kv = {
-    get: async key => {
-      const response = await fetch(storageUrl.replace(/\/$/, "") + "/_internal/kv/get", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-friss-storage-secret": storageSecret },
-        body: JSON.stringify({ key })
-      });
-      if (!response.ok) throw new Error("Penyimpanan Cloudflare gagal dibaca.");
-      const data = await response.json();
-      return data.value ?? null;
-    },
-    put: async (key, value) => {
-      const response = await fetch(storageUrl.replace(/\/$/, "") + "/_internal/kv/put", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-friss-storage-secret": storageSecret },
-        body: JSON.stringify({ key, value })
-      });
-      if (!response.ok) throw new Error("Penyimpanan Cloudflare gagal ditulis.");
-    }
-  };
 
   if (!(await isAdmin(request, sessionSecret)) && action !== "validate") {
     return json({ ok: false, message: "Sesi admin tidak valid. Login ulang." }, 401);
