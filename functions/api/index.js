@@ -1,0 +1,170 @@
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+};
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+}
+
+function b64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+
+function fromB64url(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  return Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+}
+
+async function sign(value, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))));
+}
+
+async function makeToken(secret) {
+  const payload = b64url(new TextEncoder().encode(JSON.stringify({
+    role: "admin", exp: Date.now() + 12 * 60 * 60 * 1000,
+  })));
+  return payload + "." + await sign(payload, secret);
+}
+
+async function isAdmin(request, secret) {
+  const token = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "");
+  if (!token || !secret) return false;
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) return false;
+  const expected = await sign(payload, secret);
+  if (signature !== expected) return false;
+  try {
+    const data = JSON.parse(new TextDecoder().decode(fromB64url(payload)));
+    return data.role === "admin" && data.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function makeKey() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const part = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), n => alphabet[n % alphabet.length]).join("");
+  return "FRIS-" + part() + "-" + part() + "-" + part();
+}
+
+function daysLeft(expiresAt) {
+  return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000));
+}
+
+async function getLicenses(kv) {
+  const raw = await kv.get("friss:licenses");
+  if (!raw) return [];
+  try { return JSON.parse(raw); } catch { return []; }
+}
+
+async function saveLicenses(kv, items) {
+  await kv.put("friss:licenses", JSON.stringify(items));
+}
+
+export async function onRequest({ request, env }) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "content-type, authorization",
+    }});
+  }
+  if (request.method !== "POST") return json({ ok: false, message: "Method not allowed" }, 405);
+
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, message: "JSON tidak valid." }, 400); }
+
+  const adminPassword = env?.FRISS_ADMIN_PASSWORD;
+  const sessionSecret = env?.FRISS_SESSION_SECRET;
+  if (!adminPassword || !sessionSecret) {
+    return json({ ok: false, message: "Konfigurasi belum lengkap. Tambahkan FRISS_ADMIN_PASSWORD dan FRISS_SESSION_SECRET di Environment Variables." }, 503);
+  }
+
+  let kv;
+  try { kv = FRISS_KV; } catch { kv = null; }
+  if (!kv) return json({ ok: false, message: "KV belum terhubung. Buat namespace dan bind dengan variable name FRISS_KV." }, 503);
+
+  const action = String(body.action || "");
+
+  if (action === "login") {
+    if (String(body.password || "") !== adminPassword) return json({ ok: false, message: "Password admin salah." }, 401);
+    return json({ ok: true, token: await makeToken(sessionSecret) });
+  }
+
+  if (!(await isAdmin(request, sessionSecret))) {
+    if (action !== "validate") return json({ ok: false, message: "Sesi admin tidak valid. Login ulang." }, 401);
+  }
+
+  if (action === "list") {
+    const licenses = await getLicenses(kv);
+    return json({ ok: true, licenses: licenses.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) });
+  }
+
+  if (action === "create") {
+    const name = String(body.name || "").trim().slice(0, 80);
+    const appId = String(body.appId || "").trim().slice(0, 60);
+    const days = Math.max(1, Math.min(3650, Number(body.days) || 30));
+    if (!name || !appId) return json({ ok: false, message: "Nama pengguna dan ID aplikasi wajib diisi." }, 400);
+    const licenses = await getLicenses(kv);
+    let key;
+    do { key = makeKey(); } while (licenses.some(item => item.key === key));
+    const createdAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+    const item = { key, name, appId, createdAt, expiresAt, status: "active" };
+    licenses.push(item);
+    await saveLicenses(kv, licenses);
+    return json({ ok: true, license: item });
+  }
+
+  if (action === "update") {
+    const licenses = await getLicenses(kv);
+    const index = licenses.findIndex(item => item.key === body.key);
+    if (index < 0) return json({ ok: false, message: "Key tidak ditemukan." }, 404);
+    const item = licenses[index];
+    if (body.name !== undefined) item.name = String(body.name).trim().slice(0, 80);
+    if (body.appId !== undefined) item.appId = String(body.appId).trim().slice(0, 60);
+    if (body.status !== undefined) {
+      if (!["active", "blocked"].includes(body.status)) return json({ ok: false, message: "Status tidak valid." }, 400);
+      item.status = body.status;
+    }
+    if (body.expiresAt !== undefined) {
+      const time = new Date(body.expiresAt).getTime();
+      if (!Number.isFinite(time)) return json({ ok: false, message: "Tanggal expired tidak valid." }, 400);
+      item.expiresAt = new Date(time).toISOString();
+    }
+    await saveLicenses(kv, licenses);
+    return json({ ok: true, license: item });
+  }
+
+  if (action === "delete") {
+    const licenses = await getLicenses(kv);
+    const next = licenses.filter(item => item.key !== body.key);
+    if (next.length === licenses.length) return json({ ok: false, message: "Key tidak ditemukan." }, 404);
+    await saveLicenses(kv, next);
+    return json({ ok: true });
+  }
+
+  if (action === "validate") {
+    const licenses = await getLicenses(kv);
+    const item = licenses.find(entry => entry.key === String(body.key || ""));
+    if (!item) return json({ valid: false, message: "Key tidak ditemukan." });
+    const appMatches = item.appId === String(body.appId || "");
+    const remainingDays = daysLeft(item.expiresAt);
+    const valid = appMatches && item.status === "active" && new Date(item.expiresAt).getTime() > Date.now();
+    return json({
+      valid, name: item.name, appId: item.appId, expiresAt: item.expiresAt,
+      remainingDays, status: item.status,
+      message: !appMatches ? "Key tidak berlaku untuk aplikasi ini." : item.status !== "active" ? "Key diblokir." : remainingDays === 0 ? "Masa aktif habis." : "License valid.",
+    });
+  }
+
+  return json({ ok: false, message: "Action tidak dikenal." }, 400);
+}
