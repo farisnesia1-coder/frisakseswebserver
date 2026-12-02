@@ -1,39 +1,50 @@
 # FRISS LICENSE SERVER
 
-Central license manager untuk beberapa APK dan website, dibuat untuk EdgeOne Pages.
+Central license manager untuk beberapa APK dan website. Dashboard/API utama berjalan di EdgeOne Pages, sedangkan data persisten disimpan di Cloudflare Workers KV melalui Worker penghubung yang dilindungi secret.
 
 ## Fitur
-- Dashboard admin dark premium.
+- Dashboard admin.
 - Generate key otomatis, nama pengguna, ID aplikasi, dan masa aktif.
 - Cari/filter license, salin detail, blokir/buka blokir, dan hapus.
 - API validasi untuk aplikasi lain.
-- Tidak memakai database eksternal. Data disimpan secara persisten di EdgeOne KV.
+- Data disimpan di Cloudflare KV.
 
 ## Struktur
 - `index.html` — dashboard.
-- `functions/api/index.js` — API `POST /api`.
+- `functions/api/index.js` — API utama di EdgeOne Pages.
+- `cloudflare-worker/worker.js` — Worker penghubung privat ke Cloudflare KV.
+
+## Setup Cloudflare KV dan Worker
+
+1. Buat namespace KV bernama `FRISS_KV` di Cloudflare.
+2. Buka **Workers & Pages**, buat Worker baru, lalu salin isi file `cloudflare-worker/worker.js` ke editor Worker dan deploy.
+3. Pada pengaturan Worker, tambahkan binding KV:
+   - Variable name: `FRISS_KV`
+   - KV namespace: pilih namespace `FRISS_KV` yang sudah dibuat.
+4. Tambahkan Worker secret bernama `FRISS_STORAGE_SECRET`. Buat nilai acak panjang (minimal 32 karakter). Jangan kirim nilainya ke chat atau masukkan ke repository.
+5. Catat URL Worker yang sudah deploy, misalnya `https://nama-worker.nama-akun.workers.dev`.
 
 ## Setup EdgeOne Pages
 
 1. Hubungkan repository ini ke EdgeOne Pages dan deploy dari branch `main`.
-2. Aktifkan layanan **KV Storage** di konsol EdgeOne.
-3. Buat namespace baru, misalnya `friss-license-store`.
-4. Bind namespace itu ke project Pages ini dengan **Variable Name** persis: `FRISS_KV`.
-5. Di pengaturan Environment Variables / Secrets project, tambahkan:
+2. Pada Environment Variables / Secrets project EdgeOne, tambahkan:
    - `FRISS_ADMIN_PASSWORD` = password admin yang kuat dan unik.
    - `FRISS_SESSION_SECRET` = secret acak panjang (minimal 32 karakter).
-6. Redeploy project setelah pengaturan selesai.
-7. Buka URL project. Login memakai nilai `FRISS_ADMIN_PASSWORD`.
+   - `FRISS_KV_WORKER_URL` = URL Worker Cloudflare dari langkah sebelumnya.
+   - `FRISS_KV_WORKER_SECRET` = nilai yang sama persis dengan secret `FRISS_STORAGE_SECRET` pada Cloudflare Worker.
+3. Redeploy project EdgeOne setelah konfigurasi selesai.
+4. Buka URL project EdgeOne dan login memakai `FRISS_ADMIN_PASSWORD`.
 
-**Penting:** KV harus sudah aktif dan terikat sebelum API dipakai. Pada EdgeOne Pages, binding KV tersedia untuk Edge Functions dan nama binding menjadi variabel global di function. Jangan menaruh password atau secret di file HTML atau repository.
+**Penting:** Jangan pernah memasukkan password atau secret ke file HTML, APK, repository, atau chat. Secret penyimpanan hanya dipakai oleh EdgeOne dan Cloudflare Worker.
 
 ## API untuk aplikasi lain
 
-Endpoint: `POST https://DOMAIN-KAMU/api`
+Endpoint: `POST https://DOMAIN-EDGEONE-KAMU/api`
 
 Header: `Content-Type: application/json`
 
 ### Validasi license
+
 Request:
 ```json
 {
@@ -43,7 +54,7 @@ Request:
 }
 ```
 
-Response sukses:
+Response:
 ```json
 {
   "valid": true,
@@ -58,9 +69,10 @@ Response sukses:
 
 Key hanya valid untuk ID aplikasi yang sama, berstatus aktif, dan belum expired.
 
-### Catatan keamanan & batasan
-- Jangan pernah memasukkan password admin atau session secret ke APK/frontend.
-- Validasi license harus dilakukan dari backend aplikasi bila memungkinkan; validasi dari APK yang sepenuhnya dikendalikan client dapat dimodifikasi oleh pengguna.
-- Penyimpanan KV EdgeOne bersifat eventual consistency; perubahan dapat memerlukan waktu hingga sekitar 60 detik untuk terlihat di node lain.
-- Implementasi awal menyimpan daftar license dalam satu record KV, cocok untuk skala kecil. Untuk penggunaan besar/serentak, pindahkan data ke penyimpanan transaksional.
-- Endpoint admin menggunakan sesi bertanda tangan dengan masa berlaku 12 jam.
+## Catatan keamanan dan batasan
+- Jangan pernah memasukkan password admin atau secret ke APK/frontend.
+- Worker penghubung hanya menerima request dengan secret yang benar dan hanya mengizinkan akses ke key KV `friss:licenses`.
+- Validasi license sebaiknya dilakukan dari backend aplikasi bila memungkinkan; validasi dari APK yang sepenuhnya dikendalikan client dapat dimodifikasi.
+- KV bersifat eventual consistency; perubahan mungkin tidak langsung terlihat di semua lokasi.
+- Implementasi awal menyimpan daftar license dalam satu record KV, cocok untuk skala kecil. Untuk penggunaan besar/serentak, gunakan penyimpanan transaksional.
+- Sesi admin bertanda tangan berlaku 12 jam.
