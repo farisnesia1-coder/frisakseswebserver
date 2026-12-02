@@ -10,11 +10,11 @@ function json(data, status = 200) {
 function b64url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replaceAll("=", "").replaceAll("+", "-").replaceAll("/", "_");
 }
 
 function fromB64url(value) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
   const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
   return Uint8Array.from(atob(padded), c => c.charCodeAt(0));
 }
@@ -35,7 +35,8 @@ async function makeToken(secret) {
 }
 
 async function isAdmin(request, secret) {
-  const token = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "");
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token || !secret) return false;
   const [payload, signature] = token.split(".");
   if (!payload || !signature) return false;
@@ -62,7 +63,12 @@ function daysLeft(expiresAt) {
 async function getLicenses(kv) {
   const raw = await kv.get("friss:licenses");
   if (!raw) return [];
-  try { return JSON.parse(raw); } catch { return []; }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    throw new Error("Data license di KV rusak; data tidak ditimpa demi keamanan.");
+  }
 }
 
 async function saveLicenses(kv, items) {
@@ -99,13 +105,14 @@ export async function onRequest({ request, env }) {
     return json({ ok: true, token: await makeToken(sessionSecret) });
   }
 
-  if (!(await isAdmin(request, sessionSecret))) {
-    if (action !== "validate") return json({ ok: false, message: "Sesi admin tidak valid. Login ulang." }, 401);
+  if (!(await isAdmin(request, sessionSecret)) && action !== "validate") {
+    return json({ ok: false, message: "Sesi admin tidak valid. Login ulang." }, 401);
   }
 
   if (action === "list") {
     const licenses = await getLicenses(kv);
-    return json({ ok: true, licenses: licenses.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) });
+    licenses.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return json({ ok: true, licenses });
   }
 
   if (action === "create") {
