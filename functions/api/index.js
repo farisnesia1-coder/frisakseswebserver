@@ -114,6 +114,14 @@ export async function onRequest({ request, env }) {
       "access-control-allow-headers": "content-type, authorization",
     }});
   }
+  if (request.method === "GET") {
+    return json({
+      ok: true,
+      service: "FRISS LICENSE API",
+      storageConfigured: Boolean(env?.FRISS_KV_WORKER_URL && env?.FRISS_KV_WORKER_SECRET),
+      adminConfigured: Boolean(env?.FRISS_ADMIN_PASSWORD && env?.FRISS_SESSION_SECRET),
+    });
+  }
   if (request.method !== "POST") return json({ ok: false, message: "Method not allowed" }, 405);
 
   let body;
