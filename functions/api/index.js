@@ -101,7 +101,7 @@ export async function onRequest({ request, env }) {
   }
   const kv = {
     get: async key => {
-      const response = await fetch(storageUrl.replace(/\\/$/, "") + "/_internal/kv/get", {
+      const response = await fetch(storageUrl.replace(/\/$/, "") + "/_internal/kv/get", {
         method: "POST",
         headers: { "content-type": "application/json", "x-friss-storage-secret": storageSecret },
         body: JSON.stringify({ key })
@@ -111,7 +111,7 @@ export async function onRequest({ request, env }) {
       return data.value ?? null;
     },
     put: async (key, value) => {
-      const response = await fetch(storageUrl.replace(/\\/$/, "") + "/_internal/kv/put", {
+      const response = await fetch(storageUrl.replace(/\/$/, "") + "/_internal/kv/put", {
         method: "POST",
         headers: { "content-type": "application/json", "x-friss-storage-secret": storageSecret },
         body: JSON.stringify({ key, value })
