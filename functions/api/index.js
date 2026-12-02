@@ -94,6 +94,13 @@ export async function onRequest({ request, env }) {
     return json({ ok: false, message: "Konfigurasi belum lengkap. Tambahkan FRISS_ADMIN_PASSWORD dan FRISS_SESSION_SECRET di Environment Variables." }, 503);
   }
 
+  const action = String(body.action || "");
+
+  if (action === "login") {
+    if (String(body.password || "") !== adminPassword) return json({ ok: false, message: "Password admin salah." }, 401);
+    return json({ ok: true, token: await makeToken(sessionSecret) });
+  }
+
   const storageUrl = env?.FRISS_KV_WORKER_URL;
   const storageSecret = env?.FRISS_KV_WORKER_SECRET;
   if (!storageUrl || !storageSecret) {
@@ -119,13 +126,6 @@ export async function onRequest({ request, env }) {
       if (!response.ok) throw new Error("Penyimpanan Cloudflare gagal ditulis.");
     }
   };
-
-  const action = String(body.action || "");
-
-  if (action === "login") {
-    if (String(body.password || "") !== adminPassword) return json({ ok: false, message: "Password admin salah." }, 401);
-    return json({ ok: true, token: await makeToken(sessionSecret) });
-  }
 
   if (!(await isAdmin(request, sessionSecret)) && action !== "validate") {
     return json({ ok: false, message: "Sesi admin tidak valid. Login ulang." }, 401);
