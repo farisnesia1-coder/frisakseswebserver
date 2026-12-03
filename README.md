@@ -44,7 +44,7 @@ Request:
 ```json
 {
   "action": "validate",
-  "key": "FRIS-XXXX-XXXX-XXXX",
+  "key": "FRIS-XXXX-XXXX-XXXX"
 }
 ```
 
