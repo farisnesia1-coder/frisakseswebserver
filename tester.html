@@ -42,6 +42,8 @@
 <script>
 const $=id=>document.getElementById(id);
 const form=$("form"),button=$("submit"),result=$("result"),error=$("error");
+function getDeviceId(){const storageKey="friss_license_device_id";try{let id=localStorage.getItem(storageKey);if(!id){id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");localStorage.setItem(storageKey,id)}return id}catch{return "session-"+Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("")}}
+const deviceId=getDeviceId();
 const fmt=value=>{const d=new Date(value);return Number.isNaN(d.getTime())?"—":d.toLocaleString("id-ID",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})};
 form.addEventListener("submit",async event=>{
  event.preventDefault();error.classList.remove("show");result.classList.remove("show","invalid");
@@ -49,7 +51,7 @@ form.addEventListener("submit",async event=>{
  if(!key||!appId)return;
  button.disabled=true;button.textContent="Memeriksa...";
  try{
-  const response=await fetch("/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"validate",key,appId})});
+  const response=await fetch("/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"validate",key,appId,deviceId})});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data)throw new Error(data?.message||"Server mengirim respons yang tidak valid (HTTP "+response.status+").");
   const valid=data.valid===true;
