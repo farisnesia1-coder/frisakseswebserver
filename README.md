@@ -4,7 +4,7 @@ Central license manager untuk beberapa APK dan website. Website dan API berjalan
 
 ## Fitur
 - Dashboard admin.
-- Generate key otomatis, nama pengguna, ID aplikasi, dan masa aktif.
+- Generate key otomatis, nama pengguna, dan masa aktif.
 - Cari/filter license, salin detail, blokir/buka blokir, dan hapus.
 - API validasi untuk aplikasi lain.
 - Data lisensi disimpan di Cloudflare KV dan diakses melalui Worker privat.
@@ -45,7 +45,6 @@ Request:
 {
   "action": "validate",
   "key": "FRIS-XXXX-XXXX-XXXX",
-  "appId": "FRISS-TOOLS"
 }
 ```
 
@@ -54,7 +53,6 @@ Response:
 {
   "valid": true,
   "name": "Nama Pengguna",
-  "appId": "FRISS-TOOLS",
   "expiresAt": "2027-01-01T00:00:00.000Z",
   "remainingDays": 30,
   "status": "active",
@@ -62,7 +60,7 @@ Response:
 }
 ```
 
-Key hanya valid untuk ID aplikasi yang sama, berstatus aktif, dan belum expired.
+Key valid jika berstatus aktif, belum expired, dan digunakan dari perangkat yang sudah terikat.
 
 ## Catatan
 - Implementasi menyimpan daftar license dalam satu record KV, cocok untuk skala kecil.
