@@ -19,10 +19,9 @@
 <section class="card">
 <div class="tag">License tester</div>
 <h1>Verify your license.</h1>
-<p class="desc">Masukkan license key dan App ID untuk memeriksa apakah lisensi terdaftar, aktif, dan masih berlaku.</p>
+<p class="desc">Masukkan license key untuk memeriksa apakah lisensi terdaftar, aktif, dan masih berlaku.</p>
 <form id="form">
 <div class="field"><label for="key">LICENSE KEY</label><input id="key" name="key" placeholder="FRIS-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" required maxlength="40"></div>
-<div class="field"><label for="appId">APP ID</label><input id="appId" name="appId" placeholder="Contoh: FRISS-TOOLS" autocomplete="off" required maxlength="60"></div>
 <button id="submit" type="submit">Verify License <span aria-hidden="true">↗</span></button>
 </form>
 <div class="error" id="error" role="alert"></div>
@@ -31,7 +30,6 @@
 <p class="message" id="message"></p>
 <div class="details">
 <div class="detail"><span>NAMA PEMILIK</span><strong id="name">—</strong></div>
-<div class="detail"><span>APP ID TERDAFTAR</span><strong id="app">—</strong></div>
 <div class="detail"><span>KEDALUWARSA</span><strong id="expiry">—</strong></div>
 <div class="detail"><span>SISA WAKTU</span><strong id="remaining">—</strong></div>
 </div>
@@ -47,18 +45,17 @@ const deviceId=getDeviceId();
 const fmt=value=>{const d=new Date(value);return Number.isNaN(d.getTime())?"—":d.toLocaleString("id-ID",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})};
 form.addEventListener("submit",async event=>{
  event.preventDefault();error.classList.remove("show");result.classList.remove("show","invalid");
- const key=$("key").value.trim().toUpperCase(),appId=$("appId").value.trim();
- if(!key||!appId)return;
+ const key=$("key").value.trim().toUpperCase();
+ if(!key)return;
  button.disabled=true;button.textContent="Memeriksa...";
  try{
-  const response=await fetch("/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"validate",key,appId,deviceId})});
+  const response=await fetch("/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"validate",key,deviceId})});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data)throw new Error(data?.message||"Server mengirim respons yang tidak valid (HTTP "+response.status+").");
   const valid=data.valid===true;
   $("status").textContent=valid?"LICENSE VALID":"LICENSE INVALID";
   $("message").textContent=data.message|| (valid?"License berhasil diverifikasi.":"License tidak dapat digunakan.");
   $("name").textContent=data.name||"—";
-  $("app").textContent=data.appId||"—";
   $("expiry").textContent=data.expiresAt?fmt(data.expiresAt):"—";
   $("remaining").textContent=Number.isFinite(data.remainingDays)?data.remainingDays+" hari":"—";
   result.classList.toggle("invalid",!valid);result.classList.add("show");
