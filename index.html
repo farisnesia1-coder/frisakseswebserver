@@ -52,7 +52,29 @@ async function copy(text){try{await navigator.clipboard.writeText(text)}catch{co
 function render(){const counts={active:0,blocked:0,expired:0};licenses.forEach(x=>counts[statusOf(x)]++);$("totalStat").textContent=licenses.length;$("activeStat").textContent=counts.active;$("blockedStat").textContent=counts.blocked;$("expiredStat").textContent=counts.expired;
 const query=$("search").value.toLowerCase(),filter=$("filter").value;const shown=licenses.filter(x=>(filter==="all"||statusOf(x)===filter)&&[x.name,x.key].some(v=>String(v).toLowerCase().includes(query)));$("countLabel").textContent=shown.length+" ditampilkan";$("emptyState").classList.toggle("hidden",shown.length>0);$("licenseRows").innerHTML=shown.map(x=>{const s=statusOf(x);return '<tr><td><strong>'+escapeHtml(x.name)+'</strong><small class="key">'+escapeHtml(x.key)+'</small></td><td>'+date(x.expiresAt)+'</td><td><span class="pill '+(x.deviceId?'active':'expired')+'">'+(x.deviceId?'1 DEVICE':'UNBOUND')+'</span></td><td><span class="pill '+s+'">'+s.toUpperCase()+'</span></td><td><div class="actions"><button class="secondary" data-action="copy" data-key="'+x.key+'">Copy</button><button class="secondary" data-action="toggle" data-key="'+x.key+'">'+(s==="blocked"?"Buka blokir":"Blokir")+'</button>'+(x.deviceId?'<button class="secondary" data-action="reset-device" data-key="'+x.key+'">Reset device</button>':'')+'<button class="danger" data-action="delete" data-key="'+x.key+'">Hapus</button></div></td></tr>'}).join("")}
 async function load(){const data=await api("list");licenses=data.licenses||[];render()}
-$("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginError").textContent="";try{const data=await api("login",{password:$("password").value});token=data.token;$("loginPanel").classList.add("hidden");$("dashboard").classList.remove("hidden");$("topActions").classList.remove("hidden");await load()}catch(err){$("loginError").textContent=err.message}});
+$("loginForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const button=$("loginForm").querySelector("button");
+  const originalText=button?.textContent||"Masuk ke dashboard";
+  $("loginError").textContent="Memeriksa password...";
+  if(button){button.disabled=true;button.textContent="Memeriksa...";}
+  token="";
+  try{
+    const data=await api("login",{password:$("password").value});
+    if(!data.token)throw new Error("Server tidak mengirim token sesi admin.");
+    token=data.token;
+    await load();
+    $("loginPanel").classList.add("hidden");
+    $("dashboard").classList.remove("hidden");
+    $("topActions").classList.remove("hidden");
+    $("loginError").textContent="";
+  }catch(err){
+    token="";
+    $("loginError").textContent=err?.message||"Login gagal. Periksa koneksi dan konfigurasi server.";
+  }finally{
+    if(button){button.disabled=false;button.textContent=originalText;}
+  }
+});
 $("createForm").addEventListener("submit",async e=>{e.preventDefault();try{const data=await api("create",{name:$("userName").value,days:Number($("days").value)});lastCreated=data.license;$("newKey").textContent=lastCreated.key;$("newKeyBox").classList.remove("hidden");$("createForm").reset();$("days").value="30";await load();toast("License berhasil dibuat")}catch(err){toast(err.message)}});
 $("licenseRows").addEventListener("click",async e=>{const btn=e.target.closest("button[data-action]");if(!btn)return;const item=licenses.find(x=>x.key===btn.dataset.key);if(!item)return;try{if(btn.dataset.action==="copy"){await copy(details(item));return}if(btn.dataset.action==="toggle"){const status=statusOf(item)==="blocked"?"active":"blocked";await api("update",{key:item.key,status});toast(status==="blocked"?"License diblokir":"Blokir dibuka")}if(btn.dataset.action==="reset-device"){if(!confirm("Reset ikatan perangkat untuk key ini? Perangkat baru akan terdaftar saat verifikasi berikutnya."))return;await api("reset-device",{key:item.key});toast("Ikatan perangkat direset")}if(btn.dataset.action==="delete"){if(!confirm("Hapus license "+item.key+" secara permanen?"))return;await api("delete",{key:item.key});toast("License dihapus")}await load()}catch(err){toast(err.message)}});
 $("copyNew").addEventListener("click",()=>lastCreated&&copy(details(lastCreated)));
