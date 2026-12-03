@@ -157,15 +157,14 @@ export async function onRequest({ request, env }) {
 
   if (action === "create") {
     const name = String(body.name || "").trim().slice(0, 80);
-    const appId = String(body.appId || "").trim().slice(0, 60);
     const days = Math.max(1, Math.min(3650, Number(body.days) || 30));
-    if (!name || !appId) return json({ ok: false, message: "Nama pengguna dan ID aplikasi wajib diisi." }, 400);
+    if (!name) return json({ ok: false, message: "Nama pengguna wajib diisi." }, 400);
     const licenses = await getLicenses(kv);
     let key;
     do { key = makeKey(); } while (licenses.some(item => item.key === key));
     const createdAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
-    const item = { key, name, appId, createdAt, expiresAt, status: "active" };
+    const item = { key, name, createdAt, expiresAt, status: "active" };
     licenses.push(item);
     await saveLicenses(kv, licenses);
     return json({ ok: true, license: item });
@@ -177,7 +176,6 @@ export async function onRequest({ request, env }) {
     if (index < 0) return json({ ok: false, message: "Key tidak ditemukan." }, 404);
     const item = licenses[index];
     if (body.name !== undefined) item.name = String(body.name).trim().slice(0, 80);
-    if (body.appId !== undefined) item.appId = String(body.appId).trim().slice(0, 60);
     if (body.status !== undefined) {
       if (!["active", "blocked"].includes(body.status)) return json({ ok: false, message: "Status tidak valid." }, 400);
       item.status = body.status;
@@ -214,17 +212,15 @@ export async function onRequest({ request, env }) {
     if (!item) return json({ valid: false, message: "Key tidak ditemukan." });
     const deviceId = String(body.deviceId || "").trim();
     if (deviceId.length < 16 || deviceId.length > 128) return json({ valid: false, message: "ID perangkat tidak valid." });
-    const appMatches = item.appId === String(body.appId || "");
     const remainingDays = daysLeft(item.expiresAt);
     const active = item.status === "active" && new Date(item.expiresAt).getTime() > Date.now();
-    if (!appMatches) return json({ valid: false, name: item.name, appId: item.appId, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: Boolean(item.deviceId), message: "Key tidak berlaku untuk aplikasi ini." });
-    if (!active) return json({ valid: false, name: item.name, appId: item.appId, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: Boolean(item.deviceId), message: item.status !== "active" ? "Key diblokir." : "Masa aktif habis." });
-    if (item.deviceId && item.deviceId !== deviceId) return json({ valid: false, name: item.name, appId: item.appId, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: true, message: "Key sudah terikat ke perangkat lain. Hubungi admin untuk reset perangkat." });
+    if (!active) return json({ valid: false, name: item.name, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: Boolean(item.deviceId), message: item.status !== "active" ? "Key diblokir." : "Masa aktif habis." });
+    if (item.deviceId && item.deviceId !== deviceId) return json({ valid: false, name: item.name, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: true, message: "Key sudah terikat ke perangkat lain. Hubungi admin untuk reset perangkat." });
     if (!item.deviceId) {
       item.deviceId = deviceId;
       await saveLicenses(kv, licenses);
     }
-    return json({ valid: true, name: item.name, appId: item.appId, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: true, message: "License valid. Perangkat ini sudah terikat." });
+    return json({ valid: true, name: item.name, expiresAt: item.expiresAt, remainingDays, status: item.status, deviceBound: true, message: "License valid. Perangkat ini sudah terikat." });
   }
 
   return json({ ok: false, message: "Action tidak dikenal." }, 400);
