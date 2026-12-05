@@ -157,8 +157,9 @@ export async function onRequest({ request, env }) {
 
   if (action === "create") {
     const name = String(body.name || "").trim().slice(0, 80);
-    const days = Math.max(1, Math.min(3650, Number(body.days) || 30));
+    const days = Number(body.days);
     if (!name) return json({ ok: false, message: "Nama pengguna wajib diisi." }, 400);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) return json({ ok: false, message: "Durasi harus berupa angka bulat 1 sampai 3650 hari." }, 400);
     const licenses = await getLicenses(kv);
     let key;
     do { key = makeKey(); } while (licenses.some(item => item.key === key));
@@ -187,6 +188,20 @@ export async function onRequest({ request, env }) {
     }
     await saveLicenses(kv, licenses);
     return json({ ok: true, license: item });
+  }
+
+  if (action === "extend") {
+    const days = Number(body.days);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) return json({ ok: false, message: "Durasi perpanjangan harus berupa angka bulat 1 sampai 3650 hari." }, 400);
+    const licenses = await getLicenses(kv);
+    const item = licenses.find(entry => entry.key === String(body.key || ""));
+    if (!item) return json({ ok: false, message: "Key tidak ditemukan." }, 404);
+    const currentExpiry = new Date(item.expiresAt).getTime();
+    if (!Number.isFinite(currentExpiry)) return json({ ok: false, message: "Tanggal expired license tidak valid." }, 400);
+    const baseTime = Math.max(currentExpiry, Date.now());
+    item.expiresAt = new Date(baseTime + days * 86400000).toISOString();
+    await saveLicenses(kv, licenses);
+    return json({ ok: true, license: item, addedDays: days, message: "Masa aktif license berhasil diperpanjang." });
   }
 
   if (action === "delete") {
